@@ -1,6 +1,10 @@
 package eu.kanade.presentation.more
 
+import android.app.ActivityManager
+import android.content.Context
+import android.os.PowerManager
 import android.os.SystemClock
+import android.provider.Settings
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -18,6 +22,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -35,7 +40,24 @@ import uy.kohesive.injekt.api.get
 
 /** Animated, low-cost Treasury backdrops inspired by Tadami's ambient canvas. */
 private const val BACKGROUND_CYCLE_MILLIS = 14_000L
-private const val BACKGROUND_FRAME_DELAY_MILLIS = 33L
+private const val BACKGROUND_FRAME_DELAY_MILLIS = 50L
+
+private fun isTreasuryMotionAllowed(context: Context): Boolean {
+    val animationsEnabled = runCatching {
+        Settings.Global.getFloat(
+            context.contentResolver,
+            Settings.Global.ANIMATOR_DURATION_SCALE,
+            1f,
+        ) > 0f
+    }.getOrDefault(true)
+    val powerSaveEnabled = runCatching {
+        context.getSystemService(PowerManager::class.java)?.isPowerSaveMode == true
+    }.getOrDefault(false)
+    val lowRamDevice = runCatching {
+        context.getSystemService(ActivityManager::class.java)?.isLowRamDevice == true
+    }.getOrDefault(false)
+    return animationsEnabled && !powerSaveEnabled && !lowRamDevice
+}
 
 @Composable
 internal fun KodamiTreasuryBackdrop(
@@ -48,19 +70,24 @@ internal fun KodamiTreasuryBackdrop(
     val effect = effectOverride ?: storedEffect
     if (effect == "none") return
 
+    val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    var systemMotionAllowed by remember(context) {
+        mutableStateOf(isTreasuryMotionAllowed(context))
+    }
     var isStarted by remember(lifecycleOwner) {
         mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
     }
     DisposableEffect(lifecycleOwner.lifecycle) {
         val observer = LifecycleEventObserver { _, _ ->
             isStarted = lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+            systemMotionAllowed = isTreasuryMotionAllowed(context)
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    val shouldAnimate = isStarted && (animateOverride ?: true)
+    val shouldAnimate = isStarted && systemMotionAllowed && (animateOverride ?: true)
     var elapsedMillis by remember(effect) { mutableStateOf(0L) }
     LaunchedEffect(effect, shouldAnimate) {
         if (!shouldAnimate) {
