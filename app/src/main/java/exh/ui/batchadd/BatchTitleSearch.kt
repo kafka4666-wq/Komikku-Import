@@ -67,6 +67,7 @@ import eu.kanade.tachiyomi.data.notification.Notifications
 import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.online.HttpSource
 import eu.kanade.tachiyomi.util.system.notificationBuilder
+import eu.kanade.tachiyomi.util.system.setForegroundSafely
 import eu.kanade.tachiyomi.util.system.workManager
 import exh.log.xLogE
 import kotlinx.coroutines.Dispatchers
@@ -1309,7 +1310,7 @@ class BatchTitleSearchWorker(appContext: Context, params: WorkerParameters) : Co
         val sourceSearchSemaphore = Semaphore(limits.globalSourceSearches)
         val perSourceSemaphores = sources.associate { it.id to Semaphore(limits.perSourceSearches) }
         val sourceHealth = ConcurrentHashMap<Long, SourceHealthMetrics>()
-        setForeground(getForegroundInfo())
+        if (!setForegroundSafely()) return Result.retry()
 
         suspend fun publishProgress() {
             setProgress(

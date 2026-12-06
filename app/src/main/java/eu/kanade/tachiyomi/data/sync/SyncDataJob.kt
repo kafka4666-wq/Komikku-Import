@@ -4,9 +4,11 @@ import android.content.Context
 import android.content.pm.ServiceInfo
 import android.os.Build
 import androidx.work.CoroutineWorker
+import androidx.work.Constraints
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.ExistingWorkPolicy
 import androidx.work.ForegroundInfo
+import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkInfo
@@ -19,11 +21,13 @@ import eu.kanade.tachiyomi.util.system.isOnline
 import eu.kanade.tachiyomi.util.system.isRunning
 import eu.kanade.tachiyomi.util.system.setForegroundSafely
 import eu.kanade.tachiyomi.util.system.workManager
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import logcat.LogPriority
 import tachiyomi.core.common.util.system.logcat
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
+import java.io.IOException
 import java.util.concurrent.TimeUnit
 
 class SyncDataJob(private val context: Context, workerParams: WorkerParameters) :
@@ -47,12 +51,14 @@ class SyncDataJob(private val context: Context, workerParams: WorkerParameters) 
         }
 
         return try {
+            if (!setForegroundSafely()) return Result.retry()
             // KMK -->
             syncStatus.start()
             // KMK -->
-            setForegroundSafely()
             SyncManager(context).syncData()
             Result.success()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (_: OutOfMemoryError) {
             // A large library can exhaust the heap while building or merging sync data.
             // Keep the worker alive and report a compact, actionable failure instead of
@@ -60,6 +66,10 @@ class SyncDataJob(private val context: Context, workerParams: WorkerParameters) 
             logcat(LogPriority.ERROR) { "Sync stopped because the device ran out of memory." }
             notifier.showSyncError("Sync stopped: not enough memory for the current library size")
             Result.success()
+        } catch (e: IOException) {
+            logcat(LogPriority.ERROR, e)
+            notifier.showSyncError(e.message?.take(MAX_ERROR_TEXT_LENGTH) ?: e.javaClass.simpleName)
+            Result.retry()
         } catch (e: Exception) {
             logcat(LogPriority.ERROR, e)
             notifier.showSyncError(e.message?.take(MAX_ERROR_TEXT_LENGTH) ?: e.javaClass.simpleName)
@@ -124,6 +134,7 @@ class SyncDataJob(private val context: Context, workerParams: WorkerParameters) 
             val request = OneTimeWorkRequestBuilder<SyncDataJob>()
                 .addTag(TAG_JOB)
                 .addTag(tag)
+                .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
                 .build()
             context.workManager.enqueueUniqueWork(tag, ExistingWorkPolicy.KEEP, request)
         }

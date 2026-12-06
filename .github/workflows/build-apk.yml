@@ -162,7 +162,7 @@ jobs:
           print(f'replaced flexible implementation lines: {n}')
           PY
           sed -i 's/applicationId = "app.komikku"/applicationId = "com.manus.komikku"/' app/build.gradle.kts
-          sed -i -E 's/^[[:space:]]*versionCode[[:space:]]*=.*/        versionCode = 137/' app/build.gradle.kts
+          sed -i -E 's/^[[:space:]]*versionCode[[:space:]]*=.*/        versionCode = 138/' app/build.gradle.kts
           sed -i -E 's/^[[:space:]]*versionName[[:space:]]*=.*/        versionName = "1.15.0"/' app/build.gradle.kts
           sed -i -E 's/^[[:space:]]*versionNameSuffix[[:space:]]*=.*/            versionNameSuffix = ""/' app/build.gradle.kts
           sed -i '/val debug by getting {/,/isPseudoLocalesEnabled/ s/^[[:space:]]*applicationIdSuffix[[:space:]]*=.*$/            applicationIdSuffix = ""/' app/build.gradle.kts
@@ -218,6 +218,23 @@ jobs:
           grep -Fq 'Pick another' app/src/main/java/eu/kanade/presentation/more/LibraryCompanionScreen.kt
           grep -Fq 'Use Treasury backdrop' app/src/main/java/eu/kanade/presentation/more/LibraryCompanionScreen.kt
           grep -Fq 'library-update-check' app/src/main/java/eu/kanade/presentation/more/LibraryCompanionScreen.kt
+          grep -Fq 'if (!setForegroundSafely()) return Result.retry()' app/src/main/java/eu/kanade/tachiyomi/data/download/DownloadJob.kt
+          grep -Fq 'awaitDownloaderQueueRestored()' app/src/main/java/eu/kanade/tachiyomi/data/download/DownloadJob.kt
+          grep -Fq 'NETWORK_CHECK_INTERVAL_MS' app/src/main/java/eu/kanade/tachiyomi/data/download/DownloadJob.kt
+          grep -Fq 'setRequiredNetworkType(if (wifiOnly) NetworkType.UNMETERED else NetworkType.CONNECTED)' app/src/main/java/eu/kanade/tachiyomi/data/download/DownloadJob.kt
+          grep -Fq 'fun pauseForRetry()' app/src/main/java/eu/kanade/tachiyomi/data/download/Downloader.kt
+          grep -Fq 'stop(cancelWork = false)' app/src/main/java/eu/kanade/tachiyomi/data/download/Downloader.kt
+          grep -Fq 'setForegroundSafely(): Boolean' app/src/main/java/eu/kanade/tachiyomi/util/system/WorkManagerExtensions.kt
+          grep -Fq 'if (!setForegroundSafely()) return Result.retry()' app/src/main/java/exh/ui/batchadd/BatchImportJob.kt
+          grep -Fq 'if (!setForegroundSafely()) return Result.retry()' app/src/main/java/exh/ui/batchadd/BatchTitleSearch.kt
+          grep -Fq 'if (!setForegroundSafely()) return Result.retry()' app/src/main/java/exh/ui/nhentaidate/NhentaiDateImportScreen.kt
+          grep -Fq 'if (!setForegroundSafely()) return Result.retry()' app/src/main/java/eu/kanade/tachiyomi/data/library/LibraryUpdateJob.kt
+          grep -Fq 'if (e is CancellationException)' app/src/main/java/eu/kanade/tachiyomi/data/library/LibraryUpdateJob.kt
+          grep -Fq 'e is IOException' app/src/main/java/eu/kanade/tachiyomi/data/library/LibraryUpdateJob.kt
+          grep -Fq 'setRequiredNetworkType(NetworkType.CONNECTED)' app/src/main/java/eu/kanade/tachiyomi/data/library/LibraryUpdateJob.kt
+          grep -Fq 'if (!setForegroundSafely()) return Result.retry()' app/src/main/java/eu/kanade/tachiyomi/data/sync/SyncDataJob.kt
+          grep -Fq 'key = { it.libraryManga.manga.id }' app/src/main/java/eu/kanade/presentation/library/components/LibraryComfortableGrid.kt
+          grep -Fq 'appearance = cardAppearance' app/src/main/java/eu/kanade/presentation/library/components/LibraryComfortableGrid.kt
       - name: Set up JDK 21
         uses: actions/setup-java@v4
         with:
@@ -294,13 +311,13 @@ jobs:
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify "$APK"
           "$ANDROID_HOME/build-tools/35.0.0/aapt2" dump packagename "$APK" | grep -Fx "com.manus.komikku"
           "$ANDROID_HOME/build-tools/35.0.0/aapt2" dump badging "$APK" | tee /tmp/komikku-badging.txt
-          grep -E "package: name='com.manus.komikku' versionCode='137' versionName='1.15.0'" /tmp/komikku-badging.txt
+          grep -E "package: name='com.manus.komikku' versionCode='138' versionName='1.15.0'" /tmp/komikku-badging.txt
           sha256sum "$APK"
           echo "APK_PATH=upstream/$APK" >> "$GITHUB_ENV"
       - name: Upload universal APK
         uses: actions/upload-artifact@v4
         with:
-          name: Komikku-com.manus.komikku-v1.15.0-build137-stable-signed-universal-debug
+          name: Komikku-com.manus.komikku-v1.15.0-build138-stable-signed-universal-debug
           path: ${{ env.APK_PATH }}
           if-no-files-found: error
           retention-days: 30

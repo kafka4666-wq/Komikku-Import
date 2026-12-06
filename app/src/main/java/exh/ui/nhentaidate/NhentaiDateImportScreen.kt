@@ -78,6 +78,7 @@ import java.util.Locale
 import java.util.TimeZone
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.CancellationException
 
 class NhentaiDateImportScreen : Screen() {
     @Composable
@@ -277,8 +278,8 @@ class NhentaiDateImportWorker(
         val startedFile = File("${queueFile.absolutePath}.started")
         queueFile.parentFile?.mkdirs()
         if (!queueFile.exists()) queueFile.createNewFile()
+        if (!setForegroundSafely()) return Result.retry()
         status.begin(total = queueFile.readCompleteQueueLines().size, events = listOf("Adding manga…"))
-        setForegroundSafely()
         // WorkManager can retry discovery after a transient error. Keep the original
         // queue worker alive instead of replacing it and losing already discovered URLs.
         if (startedFile.createNewFile()) {
@@ -293,6 +294,8 @@ class NhentaiDateImportWorker(
                 applicationContext.cancelNotification(Notifications.ID_NHENTAI_BATCH_IMPORT_PROGRESS)
             }
             Result.success()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (error: Throwable) {
             // Do not create .done here. The queue worker must continue draining URLs
             // already discovered while WorkManager retries discovery.

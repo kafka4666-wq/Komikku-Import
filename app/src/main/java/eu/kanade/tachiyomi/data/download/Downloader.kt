@@ -20,6 +20,7 @@ import exh.source.isEhBasedSource
 import exh.util.DataSaver
 import exh.util.DataSaver.Companion.getImage
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.Dispatchers
@@ -108,6 +109,7 @@ class Downloader(
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var downloaderJob: Job? = null
+    private val queueRestored = CompletableDeferred<Unit>()
 
     /**
      * Whether the downloader is running.
@@ -123,9 +125,17 @@ class Downloader(
 
     init {
         launchNow {
-            val chapters = async { store.restore() }
-            addAllToQueue(chapters.await())
+            try {
+                val chapters = async { store.restore() }
+                addAllToQueue(chapters.await())
+            } finally {
+                queueRestored.complete(Unit)
+            }
         }
+    }
+
+    suspend fun awaitQueueRestored() {
+        queueRestored.await()
     }
 
     /**
@@ -156,7 +166,7 @@ class Downloader(
     /**
      * Stops the downloader.
      */
-    fun stop(reason: String? = null) {
+    fun stop(reason: String? = null, cancelWork: Boolean = true) {
         cancelDownloaderJob()
         queueState.value
             .filter { it.status == Download.State.DOWNLOADING }
@@ -175,7 +185,7 @@ class Downloader(
 
         isPaused = false
 
-        DownloadJob.stop(context)
+        if (cancelWork) DownloadJob.stop(context)
     }
 
     /**
@@ -187,6 +197,17 @@ class Downloader(
             .filter { it.status == Download.State.DOWNLOADING }
             .forEach { it.status = Download.State.QUEUE }
         isPaused = true
+    }
+
+    /** Pauses active chapters for a WorkManager retry without cancelling its unique request. */
+    fun pauseForRetry() {
+        if (!isRunning) return
+        cancelDownloaderJob()
+        queueState.value
+            .filter { it.status == Download.State.DOWNLOADING }
+            .forEach { it.status = Download.State.QUEUE }
+        isPaused = queueState.value.isNotEmpty()
+        if (isPaused) notifier.onPaused()
     }
 
     /**
@@ -260,13 +281,13 @@ class Downloader(
                 removeFromQueue(download)
             }
             if (areAllDownloadsFinished()) {
-                stop()
+                stop(cancelWork = false)
             }
         } catch (e: Throwable) {
             if (e is CancellationException) throw e
             logcat(LogPriority.ERROR, e)
             notifier.onError(e.message)
-            stop()
+            stop(cancelWork = false)
         }
     }
 

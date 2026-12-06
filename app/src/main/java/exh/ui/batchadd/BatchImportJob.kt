@@ -21,6 +21,7 @@ import eu.kanade.domain.ui.KomikkuExtendedFeatureStore
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.ui.main.MainActivity
 import eu.kanade.tachiyomi.data.BatchImportStatus
+import eu.kanade.tachiyomi.data.download.DownloadManager
 import eu.kanade.tachiyomi.data.notification.NotificationReceiver
 import eu.kanade.tachiyomi.data.notification.Notifications
 import eu.kanade.tachiyomi.util.system.cancelNotification
@@ -77,6 +78,7 @@ class BatchImportJob(
     private val status: BatchImportStatus = Injekt.get()
     private val storagePreferences: StoragePreferences = Injekt.get()
     private val mangaRepository: MangaRepository = Injekt.get()
+    private val downloadManager: DownloadManager = Injekt.get()
     private val updateManga: UpdateManga = Injekt.get()
     private val identityRepairLock = Mutex()
     private val repairedIdentities = mutableSetOf<String>()
@@ -100,11 +102,11 @@ class BatchImportJob(
         var failed = failedLinks.size.coerceAtMost(nextIndex)
         var announcedTotal = -1
 
+        if (!setForegroundSafely()) return Result.retry()
         status.begin(urls.size, nextIndex.coerceAtMost(urls.size), added, failed, eventsFile.readLinesSafely())
         val wakeLock = context.getSystemService(PowerManager::class.java)
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Komikku:BatchImport")
         wakeLock.acquire()
-        setForegroundSafely()
         setProgress(progressData(nextIndex, urls.size, added, failed))
         showProgress(nextIndex, urls.size, added, failed)
 
@@ -236,7 +238,9 @@ class BatchImportJob(
         var result: GalleryAddEvent = GalleryAddEvent.Fail.Error(url, "Transient retry exhausted")
         for (attempt in 0 until MAX_ADD_ATTEMPTS) {
             awaitResume()
-            BatchImportRequestLimiter.await(if (fastTitleImport) FAST_TITLE_INTERVAL_MS else NORMAL_TITLE_INTERVAL_MS)
+            val normalInterval = if (fastTitleImport) FAST_TITLE_INTERVAL_MS else NORMAL_TITLE_INTERVAL_MS
+            val interval = if (downloadManager.isRunning) maxOf(normalInterval, NORMAL_TITLE_INTERVAL_MS) else normalInterval
+            BatchImportRequestLimiter.await(interval)
             val startedAt = System.currentTimeMillis()
             result = GalleryAdder().addGallery(context = context, url = url, fav = true, retry = INNER_ADD_RETRIES)
             val elapsed = System.currentTimeMillis() - startedAt
