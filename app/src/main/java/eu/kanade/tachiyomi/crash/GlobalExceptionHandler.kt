@@ -39,9 +39,14 @@ class GlobalExceptionHandler private constructor(
         // the normal crash-reporting path below.
         if (isIsolatedOkHttpTaskRunnerFailure(thread, exception)) {
             try {
-                logcat(LogPriority.WARN) { "Ignoring isolated OkHttp TaskRunner failure; the worker will be recreated by the next request." }
+                logcat(priority = LogPriority.ERROR, throwable = exception) { "Isolated OkHttp TaskRunner failure; preserving diagnostics while keeping the app process alive." }
             } catch (_: Throwable) {
                 // Never turn defensive crash handling into another crash.
+            }
+            try {
+                persistCrashReport(thread, exception, "Handled OkHttp TaskRunner worker failure; app process kept alive")
+            } catch (_: Throwable) {
+                // Crash-report storage must never turn a recoverable worker failure into process death.
             }
             return
         }
@@ -70,14 +75,18 @@ class GlobalExceptionHandler private constructor(
         defaultHandler.uncaughtException(thread, exception)
     }
 
-    private fun persistCrashReport(thread: Thread, exception: Throwable) {
+    private fun persistCrashReport(
+        thread: Thread,
+        exception: Throwable,
+        classification: String = "Uncaught fatal exception",
+    ) {
         var atomicFile: AtomicFile? = null
         var output: FileOutputStream? = null
         try {
             val reportFile = AtomicFile(File(applicationContext.filesDir, CRASH_REPORT_FILENAME))
             atomicFile = reportFile
             output = reportFile.startWrite()
-            val header = "Captured at epochMillis=${System.currentTimeMillis()}\nThread=${thread.name.take(MAX_THREAD_NAME_LENGTH)}\n"
+            val header = "$classification\nCaptured at epochMillis=${System.currentTimeMillis()}\nThread=${thread.name.take(MAX_THREAD_NAME_LENGTH)}\n"
             output.write(header.toByteArray(Charsets.UTF_8))
             output.write(formatThrowable(exception).toByteArray(Charsets.UTF_8))
             output.fd.sync()

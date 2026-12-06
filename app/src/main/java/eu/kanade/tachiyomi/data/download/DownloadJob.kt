@@ -91,7 +91,7 @@ class DownloadJob(private val context: Context, workerParams: WorkerParameters) 
 
                 if (!downloadManager.isRunning) {
                     val incomplete = downloadManager.queueState.value.any { it.status != Download.State.DOWNLOADED }
-                    return if (incomplete && runAttemptCount < MAX_DOWNLOAD_RETRIES) Result.retry() else Result.success()
+                    return if (shouldRetryIncompleteQueue(incomplete, runAttemptCount)) Result.retry() else Result.success()
                 }
 
                 // A suspending check remains cancellable without spinning the CPU.
@@ -116,7 +116,9 @@ class DownloadJob(private val context: Context, workerParams: WorkerParameters) 
     companion object {
         private const val TAG = "Downloader"
         private const val NETWORK_CHECK_INTERVAL_MS = 500L
-        private const val MAX_DOWNLOAD_RETRIES = 5
+
+        @Suppress("UNUSED_PARAMETER")
+        internal fun shouldRetryIncompleteQueue(incomplete: Boolean, runAttemptCount: Int): Boolean = incomplete
 
         fun start(context: Context) {
             val wifiOnly = Injekt.get<DownloadPreferences>().downloadOnlyOverWifi().get()

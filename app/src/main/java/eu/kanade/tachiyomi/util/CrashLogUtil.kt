@@ -1,5 +1,7 @@
 package eu.kanade.tachiyomi.util
 
+import android.app.ActivityManager
+import android.app.ApplicationExitInfo
 import android.content.Context
 import android.os.Build
 import eu.kanade.tachiyomi.BuildConfig
@@ -16,6 +18,8 @@ import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import java.io.File
 import java.io.FileOutputStream
+import java.io.InputStream
+import java.time.Instant
 import java.time.OffsetDateTime
 import java.time.ZoneId
 
@@ -32,11 +36,12 @@ class CrashLogUtil(
 
             val savedCrashReport = File(context.filesDir, GlobalExceptionHandler.CRASH_REPORT_FILENAME)
             if (savedCrashReport.isFile && savedCrashReport.length() > 0L) {
-                file.appendText("Automatically saved fatal crash report:\n")
+                file.appendText("Automatically saved uncaught-exception report:\n")
                 appendBoundedFile(savedCrashReport, file, MAX_SAVED_CRASH_BYTES)
                 file.appendText("\n\n")
             }
             exception?.let { file.appendText("Exception shown in crash screen:\n${formatException(it)}\n\n") }
+            appendRecentProcessExitInfo(file)
             appendRecentLogcat(file)
 
             val uri = file.getUriCompat(context)
@@ -114,6 +119,90 @@ class CrashLogUtil(
         }
     }
 
+    private fun appendRecentProcessExitInfo(target: File) {
+        target.appendText("Recent Android app process exits:\n")
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            target.appendText("Unavailable: ApplicationExitInfo requires Android 11 / API 30 or later.\n\n")
+            return
+        }
+
+        try {
+            val activityManager = context.getSystemService(ActivityManager::class.java)
+            if (activityManager == null) {
+                target.appendText("Unavailable: ActivityManager was not provided.\n\n")
+                return
+            }
+            val exits = activityManager.getHistoricalProcessExitReasons(context.packageName, 0, MAX_PROCESS_EXIT_RECORDS)
+            if (exits.isEmpty()) {
+                target.appendText("Android reported no recent process-exit records.\n\n")
+                return
+            }
+
+            exits.forEachIndexed { index, exit ->
+                val timestamp = OffsetDateTime.ofInstant(Instant.ofEpochMilli(exit.timestamp), ZoneId.systemDefault())
+                target.appendText(
+                    "[$index] time=$timestamp reason=${processExitReason(exit.reason)} (${exit.reason}) " +
+                        "status=${exit.status} importance=${exit.importance} pss=${exit.pss}KB rss=${exit.rss}KB " +
+                        "process=${exit.processName}\n",
+                )
+                exit.description?.takeIf(String::isNotBlank)?.take(MAX_EXIT_DESCRIPTION_LENGTH)?.let {
+                    target.appendText("description=$it\n")
+                }
+                val trace = exit.traceInputStream
+                if (trace != null) {
+                    target.appendText("System trace (limited to $MAX_EXIT_TRACE_BYTES bytes):\n")
+                    appendBoundedStream(trace, target, MAX_EXIT_TRACE_BYTES)
+                    target.appendText("\n")
+                }
+            }
+            target.appendText("\n")
+        } catch (error: Throwable) {
+            target.appendText("Could not collect Android process-exit history: ${error.javaClass.simpleName}\n\n")
+        }
+    }
+
+    private fun processExitReason(reason: Int): String = when (reason) {
+        ApplicationExitInfo.REASON_UNKNOWN -> "unknown"
+        ApplicationExitInfo.REASON_EXIT_SELF -> "app requested exit"
+        ApplicationExitInfo.REASON_SIGNALED -> "signal"
+        ApplicationExitInfo.REASON_LOW_MEMORY -> "low memory"
+        ApplicationExitInfo.REASON_CRASH -> "Java/Kotlin crash"
+        ApplicationExitInfo.REASON_CRASH_NATIVE -> "native crash"
+        ApplicationExitInfo.REASON_ANR -> "ANR"
+        ApplicationExitInfo.REASON_INITIALIZATION_FAILURE -> "initialization failure"
+        ApplicationExitInfo.REASON_PERMISSION_CHANGE -> "permission change"
+        ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE -> "excessive resource use"
+        ApplicationExitInfo.REASON_USER_REQUESTED -> "user-requested stop"
+        ApplicationExitInfo.REASON_USER_STOPPED -> "user stopped app"
+        ApplicationExitInfo.REASON_DEPENDENCY_DIED -> "dependency died"
+        ApplicationExitInfo.REASON_OTHER -> "other"
+        else -> "unrecognized"
+    }
+
+    private fun appendBoundedStream(source: InputStream, target: File, maxBytes: Long) {
+        var remaining = maxBytes
+        var truncated = false
+        source.use { input ->
+            FileOutputStream(target, true).use { output ->
+                val buffer = ByteArray(COPY_BUFFER_SIZE)
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    if (count == 0) continue
+                    if (remaining > 0L) {
+                        val copied = minOf(count.toLong(), remaining).toInt()
+                        if (copied > 0) output.write(buffer, 0, copied)
+                        remaining -= copied
+                        if (copied < count) truncated = true
+                    } else {
+                        truncated = true
+                    }
+                }
+                if (truncated) output.write("\n[System trace truncated]\n".toByteArray(Charsets.UTF_8))
+            }
+        }
+    }
+
     fun getDebugInfo(): String {
         return """
             App ID: ${BuildConfig.APPLICATION_ID}
@@ -181,5 +270,8 @@ class CrashLogUtil(
         const val MAX_LOGCAT_BYTES = 512 * 1024L
         const val LOGCAT_LINE_LIMIT = 1_000
         const val COPY_BUFFER_SIZE = 8 * 1024
+        const val MAX_PROCESS_EXIT_RECORDS = 3
+        const val MAX_EXIT_TRACE_BYTES = 128 * 1024L
+        const val MAX_EXIT_DESCRIPTION_LENGTH = 2_048
     }
 }

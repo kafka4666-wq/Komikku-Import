@@ -47,6 +47,7 @@ jobs:
           mkdir -p app/src/main/java/eu/kanade/tachiyomi/ui/reader/loader
           mkdir -p app/src/main/java/eu/kanade/presentation/reader
           mkdir -p app/src/test/java/exh/ui/batchadd
+          mkdir -p app/src/test/java/eu/kanade/tachiyomi/data/download
           mkdir -p app/src/main/java/eu/kanade/presentation/components
           mkdir -p app/src/test/java/eu/kanade/tachiyomi/ui/reader
           mkdir -p app/src/main/java/eu/kanade/domain/ui app/src/test/java/eu/kanade/domain/ui
@@ -72,6 +73,7 @@ jobs:
           grep -Fq 'Cache 30 more' app/src/main/java/eu/kanade/presentation/more/settings/screen/TreasuryExtraControls.kt
           grep -Fq 'kodami_daily_cache_history_revision' app/src/main/java/eu/kanade/domain/ui/KodamiTreasuryPreferences.kt
           cp ../app/src/test/java/exh/ui/batchadd/BatchTitleSearchCandidateDeduplicatorTest.kt app/src/test/java/exh/ui/batchadd/BatchTitleSearchCandidateDeduplicatorTest.kt
+          cp ../app/src/test/java/eu/kanade/tachiyomi/data/download/DownloadJobRetryPolicyTest.kt app/src/test/java/eu/kanade/tachiyomi/data/download/DownloadJobRetryPolicyTest.kt
           cp ../app/src/main/java/eu/kanade/tachiyomi/data/notification/NotificationReceiver.kt app/src/main/java/eu/kanade/tachiyomi/data/notification/NotificationReceiver.kt
           cp ../app/src/main/java/eu/kanade/tachiyomi/ui/more/MoreTab.kt app/src/main/java/eu/kanade/tachiyomi/ui/more/MoreTab.kt
           cp ../app/src/main/java/exh/ui/batchadd/BatchImportJob.kt app/src/main/java/exh/ui/batchadd/BatchImportJob.kt
@@ -252,7 +254,7 @@ jobs:
         run: |
           set -euo pipefail
           chmod +x ./gradlew
-          ./gradlew :app:testDebugUnitTest --tests exh.ui.batchadd.BatchTitleSearchCandidateDeduplicatorTest --tests eu.kanade.tachiyomi.ui.reader.ReaderLibraryOrderStoreTest --tests eu.kanade.tachiyomi.ui.reader.ReaderContinuationPrefetchPolicyTest --tests eu.kanade.domain.ui.LibraryCompanionRulesTest --no-daemon --console=plain
+          ./gradlew :app:testDebugUnitTest --tests exh.ui.batchadd.BatchTitleSearchCandidateDeduplicatorTest --tests eu.kanade.tachiyomi.data.download.DownloadJobRetryPolicyTest --tests eu.kanade.tachiyomi.ui.reader.ReaderLibraryOrderStoreTest --tests eu.kanade.tachiyomi.ui.reader.ReaderContinuationPrefetchPolicyTest --tests eu.kanade.domain.ui.LibraryCompanionRulesTest --no-daemon --console=plain
       - name: Configure stable signing
         working-directory: upstream
         env:
