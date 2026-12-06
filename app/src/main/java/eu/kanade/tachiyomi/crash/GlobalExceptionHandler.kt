@@ -2,6 +2,9 @@ package eu.kanade.tachiyomi.crash
 
 import android.content.Context
 import android.content.Intent
+import android.util.AtomicFile
+import java.io.File
+import java.io.FileOutputStream
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.descriptors.PrimitiveKind
 import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
@@ -55,11 +58,44 @@ class GlobalExceptionHandler private constructor(
             // Ignore logging failures while the process is already failing.
         }
         try {
+            persistCrashReport(thread, exception)
+        } catch (_: Throwable) {
+            // Crash-report storage must not prevent the standard crash handling path.
+        }
+        try {
             launchActivity(applicationContext, activityToBeLaunched, exception)
         } catch (_: Throwable) {
             // Fall through to Android's default crash handling.
         }
         defaultHandler.uncaughtException(thread, exception)
+    }
+
+    private fun persistCrashReport(thread: Thread, exception: Throwable) {
+        var atomicFile: AtomicFile? = null
+        var output: FileOutputStream? = null
+        try {
+            val reportFile = AtomicFile(File(applicationContext.filesDir, CRASH_REPORT_FILENAME))
+            atomicFile = reportFile
+            output = reportFile.startWrite()
+            val header = "Captured at epochMillis=${System.currentTimeMillis()}\nThread=${thread.name.take(MAX_THREAD_NAME_LENGTH)}\n"
+            output.write(header.toByteArray(Charsets.UTF_8))
+            output.write(formatThrowable(exception).toByteArray(Charsets.UTF_8))
+            output.fd.sync()
+            reportFile.finishWrite(output)
+        } catch (error: Throwable) {
+            val reportFile = atomicFile
+            val reportOutput = output
+            if (reportFile != null && reportOutput != null) {
+                try {
+                    reportFile.failWrite(reportOutput)
+                } catch (_: Throwable) {
+                }
+            }
+            try {
+                logcat(LogPriority.ERROR, error) { "Could not persist fatal crash report" }
+            } catch (_: Throwable) {
+            }
+        }
     }
 
     private fun isIsolatedOkHttpTaskRunnerFailure(thread: Thread, exception: Throwable): Boolean {
@@ -84,10 +120,14 @@ class GlobalExceptionHandler private constructor(
     }
 
     companion object {
+        const val CRASH_REPORT_FILENAME = "komikku_last_crash.txt"
+
         private const val INTENT_EXTRA = "Throwable"
         private const val MAX_CRASH_TEXT_LENGTH = 32_768
         private const val MAX_MESSAGE_LENGTH = 2_048
         private const val MAX_CAUSE_DEPTH = 8
+        private const val MAX_STACK_FRAMES = 256
+        private const val MAX_THREAD_NAME_LENGTH = 256
 
         private fun formatThrowable(throwable: Throwable): String {
             if (throwable is OutOfMemoryError) {
@@ -109,7 +149,7 @@ class GlobalExceptionHandler private constructor(
             output.append(throwable::class.java.name)
             throwable.message?.let { output.append(": ").append(it.take(MAX_MESSAGE_LENGTH)) }
             output.append('\n')
-            throwable.stackTrace.forEach { frame ->
+            throwable.stackTrace.take(MAX_STACK_FRAMES).forEach { frame ->
                 if (output.length < MAX_CRASH_TEXT_LENGTH) output.append("\tat ").append(frame).append('\n')
             }
             throwable.cause?.let {

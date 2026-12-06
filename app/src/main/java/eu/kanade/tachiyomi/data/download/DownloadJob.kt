@@ -110,14 +110,6 @@ class DownloadJob(private val context: Context, workerParams: WorkerParameters) 
         }
     }
 
-    override fun onStopped() {
-        if (downloadManager.isRunning) {
-            downloadManager.downloaderPauseForRetry()
-            start(applicationContext)
-        }
-        super.onStopped()
-    }
-
     private fun isNetworkAllowed(state: NetworkState, requireWifi: Boolean): Boolean =
         state.isOnline && (!requireWifi || state.isWifi)
 
