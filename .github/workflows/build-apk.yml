@@ -80,7 +80,6 @@ jobs:
           cp ../app/src/main/res/layout/widget_surprise_me.xml app/src/main/res/layout/widget_surprise_me.xml
           cp ../app/src/main/res/xml/widget_surprise_me_info.xml app/src/main/res/xml/widget_surprise_me_info.xml
           cp ../app/src/main/java/eu/kanade/tachiyomi/ui/library/LibraryScreenModel.kt app/src/main/java/eu/kanade/tachiyomi/ui/library/LibraryScreenModel.kt
-          cp ../app/src/main/java/eu/kanade/tachiyomi/ui/library/LibraryTab.kt app/src/main/java/eu/kanade/tachiyomi/ui/library/LibraryTab.kt
           cp ../app/src/main/java/eu/kanade/tachiyomi/ui/library/LibraryStateSnapshot.kt app/src/main/java/eu/kanade/tachiyomi/ui/library/LibraryStateSnapshot.kt
           cp ../app/src/main/java/eu/kanade/tachiyomi/data/download/DownloadManager.kt app/src/main/java/eu/kanade/tachiyomi/data/download/DownloadManager.kt
           cp ../app/src/main/java/eu/kanade/tachiyomi/ui/reader/ReaderActivity.kt app/src/main/java/eu/kanade/tachiyomi/ui/reader/ReaderActivity.kt
@@ -160,7 +159,7 @@ jobs:
           print(f'replaced flexible implementation lines: {n}')
           PY
           sed -i 's/applicationId = "app.komikku"/applicationId = "com.manus.komikku"/' app/build.gradle.kts
-          sed -i -E 's/^[[:space:]]*versionCode[[:space:]]*=.*/        versionCode = 136/' app/build.gradle.kts
+          sed -i -E 's/^[[:space:]]*versionCode[[:space:]]*=.*/        versionCode = 135/' app/build.gradle.kts
           sed -i -E 's/^[[:space:]]*versionName[[:space:]]*=.*/        versionName = "1.15.0"/' app/build.gradle.kts
           sed -i -E 's/^[[:space:]]*versionNameSuffix[[:space:]]*=.*/            versionNameSuffix = ""/' app/build.gradle.kts
           sed -i '/val debug by getting {/,/isPseudoLocalesEnabled/ s/^[[:space:]]*applicationIdSuffix[[:space:]]*=.*$/            applicationIdSuffix = ""/' app/build.gradle.kts
@@ -202,11 +201,6 @@ jobs:
           grep -Fq 'HALFTONE_PULSE("Halftone Pulse", "halftone_pulse")' app/src/main/java/eu/kanade/presentation/more/KomikkuAmbientBackdrop.kt
           grep -Fq 'CIRCUIT_LOOM("Circuit Loom", "circuit_loom")' app/src/main/java/eu/kanade/presentation/more/KomikkuAmbientBackdrop.kt
           grep -Fq 'ambientEffectFromTreasuryKey(effect)' app/src/main/java/eu/kanade/presentation/more/KodamiTreasuryBackdrop.kt
-          grep -Fq 'animateOverride = !state.isLoading' app/src/main/java/eu/kanade/tachiyomi/ui/library/LibraryTab.kt
-          grep -Fq 'BACKGROUND_FRAME_DELAY_MILLIS = 50L' app/src/main/java/eu/kanade/presentation/more/KodamiTreasuryBackdrop.kt
-          grep -Fq 'Settings.Global.ANIMATOR_DURATION_SCALE' app/src/main/java/eu/kanade/presentation/more/KodamiTreasuryBackdrop.kt
-          grep -Fq 'PowerManager::class.java' app/src/main/java/eu/kanade/presentation/more/KodamiTreasuryBackdrop.kt
-          grep -Fq 'ActivityManager::class.java' app/src/main/java/eu/kanade/presentation/more/KodamiTreasuryBackdrop.kt
           grep -Fq 'BackgroundOption("clockwork_orrery"' app/src/main/java/eu/kanade/presentation/more/settings/screen/KodamiTreasurySelectors.kt
           grep -Fq 'BackgroundOption("facet_shift"' app/src/main/java/eu/kanade/presentation/more/settings/screen/KodamiTreasurySelectors.kt
           grep -Fq 'BackgroundOption("origami_fold"' app/src/main/java/eu/kanade/presentation/more/settings/screen/KodamiTreasurySelectors.kt
@@ -292,13 +286,13 @@ jobs:
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify "$APK"
           "$ANDROID_HOME/build-tools/35.0.0/aapt2" dump packagename "$APK" | grep -Fx "com.manus.komikku"
           "$ANDROID_HOME/build-tools/35.0.0/aapt2" dump badging "$APK" | tee /tmp/komikku-badging.txt
-          grep -E "package: name='com.manus.komikku' versionCode='136' versionName='1.15.0'" /tmp/komikku-badging.txt
+          grep -E "package: name='com.manus.komikku' versionCode='135' versionName='1.15.0'" /tmp/komikku-badging.txt
           sha256sum "$APK"
           echo "APK_PATH=upstream/$APK" >> "$GITHUB_ENV"
       - name: Upload universal APK
         uses: actions/upload-artifact@v4
         with:
-          name: Komikku-com.manus.komikku-v1.15.0-build136-stable-signed-universal-debug
+          name: Komikku-com.manus.komikku-v1.15.0-build135-stable-signed-universal-debug
           path: ${{ env.APK_PATH }}
           if-no-files-found: error
           retention-days: 30

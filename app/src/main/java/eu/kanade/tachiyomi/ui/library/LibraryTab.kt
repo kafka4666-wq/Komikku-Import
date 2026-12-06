@@ -290,10 +290,7 @@ data object LibraryTab : Tab {
             containerColor = Color.Transparent,
         ) { contentPadding ->
             Box(modifier = Modifier.fillMaxSize()) {
-                KodamiTreasuryBackdrop(
-                    modifier = Modifier.fillMaxSize(),
-                    animateOverride = !state.isLoading,
-                )
+                KodamiTreasuryBackdrop(Modifier.fillMaxSize())
             when {
                 state.isLoading -> {
                     LoadingScreen(Modifier.padding(contentPadding))
