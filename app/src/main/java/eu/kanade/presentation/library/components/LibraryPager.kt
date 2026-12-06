@@ -19,6 +19,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
@@ -35,11 +36,19 @@ import tachiyomi.domain.library.model.LibraryDisplayMode
 import tachiyomi.domain.library.model.LibraryManga
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.screens.EmptyScreen
+import tachiyomi.presentation.core.screens.LoadingScreen
 import tachiyomi.presentation.core.util.plus
 import tachiyomi.presentation.core.util.collectAsState
 import tachiyomi.core.common.preference.PreferenceStore
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
+
+private class LibraryItemsIdentity(private val items: List<LibraryItem>) {
+    override fun equals(other: Any?): Boolean = other is LibraryItemsIdentity && items === other.items
+    override fun hashCode(): Int = System.identityHashCode(items)
+}
 
 @Composable
 fun LibraryPager(
@@ -48,6 +57,7 @@ fun LibraryPager(
     hasActiveFilters: Boolean,
     selection: Set<Long>,
     searchQuery: String?,
+    itemsRevision: Long,
     onGlobalSearchClicked: () -> Unit,
     getCategoryForPage: (Int) -> Category,
     getDisplayMode: (Int) -> PreferenceMutableState<LibraryDisplayMode>,
@@ -79,7 +89,16 @@ fun LibraryPager(
         // the caller for a stale index during that transient frame.
         if (page < 0) return@HorizontalPager
         val category = runCatching { getCategoryForPage(page) }.getOrNull() ?: return@HorizontalPager
-        val items = getItemsForCategory(category)
+        val itemState by produceState<List<LibraryItem>?>(null, category, itemsRevision) {
+            value = withContext(Dispatchers.Default) {
+                getItemsForCategory(category)
+            }
+        }
+        if (itemState == null) {
+            LoadingScreen(Modifier.fillMaxSize())
+            return@HorizontalPager
+        }
+        val items = itemState ?: return@HorizontalPager
 
         if (items.isEmpty()) {
             Box(modifier = Modifier.fillMaxSize()) {
@@ -127,22 +146,29 @@ fun LibraryPager(
 
         val onClickManga: (LibraryManga) -> Unit = { onClickManga(category, it) }
         val onLongClickManga: (LibraryManga) -> Unit = { onLongClickManga(category, it) }
-        val visibleSections = remember(items, context) {
-            KomikkuFullFeatureEngine.sections(context)
-                .asSequence()
-                .filter { it.enabled && it.name.isNotBlank() }
-                .filter { rule ->
-                    // Bound evaluation to a small sample so custom sections remain cheap for huge libraries.
-                    items.take(512).any { item ->
-                        val manga = item.libraryManga.manga
-                        KomikkuFullFeatureEngine.matchesAdvancedQuery(
-                            rule.expression,
-                            listOf(manga.title, manga.author, manga.artist, manga.description, manga.genre?.joinToString(" "), manga.url),
-                        )
+        val visibleSections by produceState<List<KomikkuFullFeatureEngine.SectionRule>>(
+            initialValue = emptyList(),
+            key1 = itemsRevision,
+            key2 = LibraryItemsIdentity(items),
+            key3 = context,
+        ) {
+            value = withContext(Dispatchers.Default) {
+                KomikkuFullFeatureEngine.sections(context)
+                    .asSequence()
+                    .filter { it.enabled && it.name.isNotBlank() }
+                    .filter { rule ->
+                        // Bound evaluation to a small sample so custom sections remain cheap for huge libraries.
+                        items.take(512).any { item ->
+                            val manga = item.libraryManga.manga
+                            KomikkuFullFeatureEngine.matchesAdvancedQuery(
+                                rule.expression,
+                                listOf(manga.title, manga.author, manga.artist, manga.description, manga.genre?.joinToString(" "), manga.url),
+                            )
+                        }
                     }
-                }
-                .take(8)
-                .toList()
+                    .take(8)
+                    .toList()
+            }
         }
 
         val libraryBody: @Composable () -> Unit = {

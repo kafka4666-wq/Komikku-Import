@@ -30,6 +30,7 @@ fun LibraryContent(
     categories: List<Category>,
     // KMK -->
     activeCategoryIndex: Int,
+    itemsRevision: Long,
     // KMK <--
     searchQuery: String?,
     selection: Set<Long>,
@@ -110,6 +111,7 @@ fun LibraryContent(
                 searchQuery = searchQuery,
                 onGlobalSearchClicked = onGlobalSearchClicked,
                 getCategoryForPage = { page -> categories[page] },
+                itemsRevision = itemsRevision,
                 getDisplayMode = getDisplayMode,
                 getColumnsForOrientation = getColumnsForOrientation,
                 getItemsForCategory = getItemsForCategory,

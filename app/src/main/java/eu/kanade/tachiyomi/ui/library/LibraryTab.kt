@@ -314,6 +314,7 @@ data object LibraryTab : Tab {
                         categories = state.displayedCategories,
                         // KMK -->
                         activeCategoryIndex = state.coercedActiveCategoryIndex,
+                        itemsRevision = state.itemsRevision,
                         // KMK <--
                         searchQuery = state.searchQuery,
                         selection = state.selection,

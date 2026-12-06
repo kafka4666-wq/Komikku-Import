@@ -1919,6 +1919,10 @@ class LibraryScreenModel(
         val excludedCategories: ImmutableSet<Long> = persistentSetOf(),
         // KMK <--
     ) {
+        internal val itemsRevision: Long
+            get() = (System.identityHashCode(libraryData).toLong() shl 32) xor
+                (System.identityHashCode(groupedFavorites).toLong() and 0xFFFF_FFFFL)
+
         /**
          * The grouped tabs which is displayed above the library screen.
          * They can be actual [Category] or [Source], [Track]...
