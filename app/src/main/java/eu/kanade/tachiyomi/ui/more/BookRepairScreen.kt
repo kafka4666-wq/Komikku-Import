@@ -6,9 +6,12 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.weight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -19,7 +22,9 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import cafe.adriel.voyager.core.model.ScreenModel
 import cafe.adriel.voyager.core.model.rememberScreenModel
@@ -88,9 +93,9 @@ class BookRepairScreen : Screen() {
                     if (state.entries.isNotEmpty()) {
                         OutlinedButton(
                             onClick = screenModel::repair,
-                            enabled = !state.scanning && !state.repairing,
+                            enabled = !state.scanning && !state.repairing && state.selectedIds.isNotEmpty(),
                         ) {
-                            Text(if (state.repairing) "Repairing…" else "Repair ${state.entries.size} found")
+                            Text(if (state.repairing) "Repairing…" else "Repair ${state.selectedIds.size} selected")
                         }
                     }
                 }
@@ -99,10 +104,10 @@ class BookRepairScreen : Screen() {
                     Text("Checking saved book data…", style = MaterialTheme.typography.bodySmall)
                 }
                 if (state.repairing) {
-                    val progress = if (state.entries.isEmpty()) 0f else state.completed.toFloat() / state.entries.size
+                    val progress = if (state.selectedIds.isEmpty()) 0f else state.completed.toFloat() / state.selectedIds.size
                     LinearProgressIndicator(progress = { progress.coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
                     Text(
-                        "Refreshing ${state.completed} / ${state.entries.size} · ${state.repaired} repaired · ${state.failed} failed",
+                        "Refreshing ${state.completed} / ${state.selectedIds.size} · ${state.repaired} repaired · ${state.failed} failed",
                         style = MaterialTheme.typography.bodySmall,
                     )
                 }
@@ -116,42 +121,75 @@ class BookRepairScreen : Screen() {
                     )
                 }
                 if (state.entries.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            "${state.entries.size} found · ${state.selectedIds.size} selected",
+                            style = MaterialTheme.typography.titleSmall,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(onClick = screenModel::selectAll, enabled = !state.repairing) { Text("Select all") }
+                        TextButton(onClick = screenModel::clearSelection, enabled = !state.repairing) { Text("Clear") }
+                    }
                     Text(
-                        "${state.entries.size} candidate${if (state.entries.size == 1) "" else "s"} · ${state.libraryCount} library books checked",
-                        style = MaterialTheme.typography.titleSmall,
+                        "From ${state.libraryCount} library books checked. Tap a book or its checkbox to select it; only selected books will be repaired.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     LazyColumn(
                         modifier = Modifier.fillMaxWidth().weight(1f),
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         items(state.entries, key = { it.manga.id }) { entry ->
-                            Column(
-                                modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp),
-                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                            val selected = entry.manga.id in state.selectedIds
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .selectable(
+                                        selected = selected,
+                                        enabled = !state.repairing,
+                                        role = Role.Checkbox,
+                                        onClick = { screenModel.toggleSelection(entry.manga.id) },
+                                    )
+                                    .padding(vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Text(
-                                    entry.manga.title.ifBlank { "(Untitled book)" },
-                                    style = MaterialTheme.typography.titleSmall,
-                                    maxLines = 2,
+                                Checkbox(
+                                    checked = selected,
+                                    onCheckedChange = null,
+                                    enabled = !state.repairing,
                                 )
-                                Text(
-                                    "${entry.sourceName} · ${entry.reason}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                                entry.result?.let { result ->
+                                Column(
+                                    modifier = Modifier.weight(1f).padding(start = 8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                ) {
                                     Text(
-                                        when (result) {
-                                            RepairResult.Success -> "Repaired"
-                                            is RepairResult.Failure -> "Could not repair: ${result.message}"
-                                        },
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = when (result) {
-                                            RepairResult.Success -> MaterialTheme.colorScheme.primary
-                                            is RepairResult.Failure -> MaterialTheme.colorScheme.error
-                                        },
+                                        entry.manga.title.ifBlank { "(Untitled book)" },
+                                        style = MaterialTheme.typography.titleSmall,
                                         maxLines = 2,
                                     )
+                                    Text(
+                                        "${entry.sourceName} · ${entry.reason}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    entry.result?.let { result ->
+                                        Text(
+                                            when (result) {
+                                                RepairResult.Success -> "Repaired"
+                                                is RepairResult.Failure -> "Could not repair: ${result.message}"
+                                            },
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = when (result) {
+                                                RepairResult.Success -> MaterialTheme.colorScheme.primary
+                                                is RepairResult.Failure -> MaterialTheme.colorScheme.error
+                                            },
+                                            maxLines = 2,
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -180,6 +218,7 @@ private data class BookRepairState(
     val scanned: Boolean = false,
     val libraryCount: Int = 0,
     val entries: List<RepairEntry> = emptyList(),
+    val selectedIds: Set<Long> = emptySet(),
     val completed: Int = 0,
     val repaired: Int = 0,
     val failed: Int = 0,
@@ -250,7 +289,7 @@ private class BookRepairScreenModel(
                     message = if (entries.isEmpty()) {
                         "Scan complete: all saved books have a cover URL and enough local data."
                     } else {
-                        "Scan complete. Only the listed incomplete books will be refreshed."
+                        "Scan complete. Select the books you want refreshed; only selected books will be repaired."
                     },
                 )
             }.onFailure { error ->
@@ -262,15 +301,40 @@ private class BookRepairScreenModel(
         }
     }
 
+    fun toggleSelection(mangaId: Long) {
+        val current = mutableState.value
+        if (current.scanning || current.repairing) return
+        val selectedIds = if (mangaId in current.selectedIds) {
+            current.selectedIds - mangaId
+        } else {
+            current.selectedIds + mangaId
+        }
+        mutableState.value = current.copy(selectedIds = selectedIds)
+    }
+
+    fun selectAll() {
+        val current = mutableState.value
+        if (current.scanning || current.repairing) return
+        mutableState.value = current.copy(selectedIds = current.entries.mapTo(mutableSetOf()) { it.manga.id })
+    }
+
+    fun clearSelection() {
+        val current = mutableState.value
+        if (current.scanning || current.repairing) return
+        mutableState.value = current.copy(selectedIds = emptySet())
+    }
+
     fun repair() {
-        val entries = mutableState.value.entries
-        if (entries.isEmpty() || mutableState.value.scanning || mutableState.value.repairing) return
+        val currentState = mutableState.value
+        val selectedIds = currentState.selectedIds
+        val entries = currentState.entries.filter { it.manga.id in selectedIds }
+        if (entries.isEmpty() || currentState.scanning || currentState.repairing) return
         mutableState.value = mutableState.value.copy(
             repairing = true,
             completed = 0,
             repaired = 0,
             failed = 0,
-            message = "Refreshing only the listed books from their original sources…",
+            message = "Refreshing only selected books from their original sources…",
         )
         screenModelScope.launch {
             val results = arrayOfNulls<RepairResult>(entries.size)
@@ -326,14 +390,21 @@ private class BookRepairScreenModel(
                 )
             }
 
-            val updatedEntries = entries.mapIndexed { index, entry -> entry.copy(result = results[index]) }
+            val resultsById = entries.mapIndexedNotNull { index, entry ->
+                results[index]?.let { entry.manga.id to it }
+            }.toMap()
+            val updatedEntries = mutableState.value.entries.map { entry ->
+                resultsById[entry.manga.id]?.let { result -> entry.copy(result = result) } ?: entry
+            }
+            val failedIds = resultsById.filterValues { it is RepairResult.Failure }.keys
             mutableState.value = mutableState.value.copy(
                 repairing = false,
                 entries = updatedEntries,
+                selectedIds = failedIds,
                 completed = entries.size,
                 repaired = repaired,
                 failed = failed,
-                message = "Repair finished: $repaired refreshed, $failed could not be reached. Chapters and reading progress were not changed.",
+                message = "Repair finished: $repaired refreshed, $failed failed. Failed books remain selected for retry; chapters and reading progress were not changed.",
             )
         }
     }
