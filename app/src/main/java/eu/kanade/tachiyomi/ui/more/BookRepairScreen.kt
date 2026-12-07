@@ -289,22 +289,22 @@ private class BookRepairScreenModel(
                             val outcome = try {
                                 globalLimit.withPermit {
                                     sourceLimit.withPermit {
-                                val updatedManga = updateMangaFromRemote(
-                                    manga = entry.manga,
-                                    fetchDetails = true,
-                                    fetchChapters = false,
-                                    manualFetch = true,
-                                ).getOrThrow().manga
-                                when {
-                                    entry.manga.url.isBlank() -> RepairResult.Failure("book has no source URL")
-                                    entry.reason.contains("missing cover") && updatedManga.thumbnailUrl.isNullOrBlank() ->
-                                        RepairResult.Failure("source did not return a cover")
-                                    entry.manga.title.isBlank() && updatedManga.title.isBlank() ->
-                                        RepairResult.Failure("source did not return a title")
-                                    else -> RepairResult.Success
+                                        val updatedManga = updateMangaFromRemote(
+                                            manga = entry.manga,
+                                            fetchDetails = true,
+                                            fetchChapters = false,
+                                            manualFetch = true,
+                                        ).getOrThrow().manga
+                                        when {
+                                            entry.manga.url.isBlank() -> RepairResult.Failure("book has no source URL")
+                                            entry.reason.contains("missing cover") && updatedManga.thumbnailUrl.isNullOrBlank() ->
+                                                RepairResult.Failure("source did not return a cover")
+                                            entry.manga.title.isBlank() && updatedManga.title.isBlank() ->
+                                                RepairResult.Failure("source did not return a title")
+                                            else -> RepairResult.Success
+                                        }
+                                    }
                                 }
-                            }
-                                RepairResult.Success
                             } catch (error: kotlinx.coroutines.CancellationException) {
                                 throw error
                             } catch (error: Exception) {
