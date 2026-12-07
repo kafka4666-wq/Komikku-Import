@@ -164,6 +164,7 @@ data object MoreTab : Tab {
             onClickDataAndStorage = { navigator.push(SettingsScreen(SettingsScreen.Destination.DataAndStorage)) },
             onClickSettings = { navigator.push(SettingsScreen()) },
             onClickAbout = { navigator.push(SettingsScreen(SettingsScreen.Destination.About)) },
+            onClickBookRepair = { navigator.push(BookRepairScreen()) },
             // SY -->
             onClickBatchAdd = { navigator.push(BatchAddScreen()) },
             onClickQuickTitleSearch = ::openQuickTitleSearch,

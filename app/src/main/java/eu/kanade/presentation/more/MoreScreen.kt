@@ -86,6 +86,7 @@ fun MoreScreen(
     onClickDataAndStorage: () -> Unit,
     onClickSettings: () -> Unit,
     onClickAbout: () -> Unit,
+    onClickBookRepair: () -> Unit = {},
     onClickBatchAdd: () -> Unit,
     onClickNhentaiDateImport: () -> Unit,
     onClickBatchImage: () -> Unit,
@@ -147,6 +148,14 @@ fun MoreScreen(
                     subtitle = "Find books by source or personal tag, review covers, and remove selected books",
                     icon = Icons.Outlined.Search,
                     onPreferenceClick = onClickTagLibrary,
+                )
+            }
+            item {
+                TextPreferenceWidget(
+                    title = "Book Repair",
+                    subtitle = "Find books with missing covers or incomplete source data and refresh only those books",
+                    icon = Icons.Outlined.ImageSearch,
+                    onPreferenceClick = onClickBookRepair,
                 )
             }
             item {
