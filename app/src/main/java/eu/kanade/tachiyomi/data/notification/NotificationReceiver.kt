@@ -17,6 +17,7 @@ import exh.ui.nhentaidate.NhentaiDailyImportSchedule
 import eu.kanade.tachiyomi.data.sync.SyncDataJob
 import eu.kanade.tachiyomi.data.updater.AppUpdateDownloadJob
 import eu.kanade.tachiyomi.ui.main.MainActivity
+import eu.kanade.tachiyomi.ui.more.BookRepairJob
 import eu.kanade.tachiyomi.ui.reader.ReaderActivity
 import eu.kanade.tachiyomi.util.system.cancelNotification
 import eu.kanade.tachiyomi.util.system.getParcelableExtraCompat
@@ -86,6 +87,9 @@ class NotificationReceiver : BroadcastReceiver() {
                 BatchImportJob.cancel(context)
                 NhentaiDateImportWorker.stop(context)
             }
+            ACTION_PAUSE_BOOK_REPAIR -> intent.getStringExtra(EXTRA_BOOK_REPAIR_SESSION_ID)?.let { BookRepairJob.pause(context, it) }
+            ACTION_RESUME_BOOK_REPAIR -> intent.getStringExtra(EXTRA_BOOK_REPAIR_SESSION_ID)?.let { BookRepairJob.resume(context, it) }
+            ACTION_CANCEL_BOOK_REPAIR -> intent.getStringExtra(EXTRA_BOOK_REPAIR_SESSION_ID)?.let { BookRepairJob.cancel(context, it) }
             ACTION_PAUSE_REVERSE_SEARCH -> exh.ui.reverse.ReverseSearchWorker.setPaused(context, true)
             ACTION_RESUME_REVERSE_SEARCH -> exh.ui.reverse.ReverseSearchWorker.setPaused(context, false)
             NhentaiDailyImportSchedule.ACTION_DAILY_IMPORT_ALARM ->
@@ -311,6 +315,9 @@ class NotificationReceiver : BroadcastReceiver() {
         private const val ACTION_PAUSE_BATCH_IMPORT = "$ID.$NAME.ACTION_PAUSE_BATCH_IMPORT"
         private const val ACTION_RESUME_BATCH_IMPORT = "$ID.$NAME.ACTION_RESUME_BATCH_IMPORT"
         private const val ACTION_CANCEL_BATCH_IMPORT = "$ID.$NAME.ACTION_CANCEL_BATCH_IMPORT"
+        private const val ACTION_PAUSE_BOOK_REPAIR = "$ID.$NAME.ACTION_PAUSE_BOOK_REPAIR"
+        private const val ACTION_RESUME_BOOK_REPAIR = "$ID.$NAME.ACTION_RESUME_BOOK_REPAIR"
+        private const val ACTION_CANCEL_BOOK_REPAIR = "$ID.$NAME.ACTION_CANCEL_BOOK_REPAIR"
         private const val ACTION_PAUSE_REVERSE_SEARCH = "$ID.$NAME.ACTION_PAUSE_REVERSE_SEARCH"
         private const val ACTION_RESUME_REVERSE_SEARCH = "$ID.$NAME.ACTION_RESUME_REVERSE_SEARCH"
         internal const val ACTION_DAILY_CACHE_CLEANUP_ALARM = "$ID.$NAME.ACTION_DAILY_CACHE_CLEANUP_ALARM"
@@ -327,6 +334,7 @@ class NotificationReceiver : BroadcastReceiver() {
         private const val EXTRA_MANGA_ID = "$ID.$NAME.EXTRA_MANGA_ID"
         private const val EXTRA_CHAPTER_ID = "$ID.$NAME.EXTRA_CHAPTER_ID"
         private const val EXTRA_CHAPTER_URL = "$ID.$NAME.EXTRA_CHAPTER_URL"
+        private const val EXTRA_BOOK_REPAIR_SESSION_ID = "$ID.$NAME.BOOK_REPAIR_SESSION_ID"
 
         /**
          * Returns a [PendingIntent] that resumes the download of a chapter
@@ -390,6 +398,28 @@ class NotificationReceiver : BroadcastReceiver() {
 
         internal fun cancelBatchImportPendingBroadcast(context: Context): PendingIntent =
             batchImportPendingBroadcast(context, ACTION_CANCEL_BATCH_IMPORT, 9003)
+
+        internal fun pauseBookRepairPendingBroadcast(context: Context, sessionId: String): PendingIntent =
+            bookRepairPendingBroadcast(context, ACTION_PAUSE_BOOK_REPAIR, sessionId, 9111)
+
+        internal fun resumeBookRepairPendingBroadcast(context: Context, sessionId: String): PendingIntent =
+            bookRepairPendingBroadcast(context, ACTION_RESUME_BOOK_REPAIR, sessionId, 9112)
+
+        internal fun cancelBookRepairPendingBroadcast(context: Context, sessionId: String): PendingIntent =
+            bookRepairPendingBroadcast(context, ACTION_CANCEL_BOOK_REPAIR, sessionId, 9113)
+
+        private fun bookRepairPendingBroadcast(context: Context, action: String, sessionId: String, requestCode: Int): PendingIntent {
+            val intent = Intent(context, NotificationReceiver::class.java).apply {
+                this.action = action
+                putExtra(EXTRA_BOOK_REPAIR_SESSION_ID, sessionId)
+            }
+            return PendingIntent.getBroadcast(
+                context,
+                requestCode,
+                intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+        }
 
         internal fun pauseReverseSearchPendingBroadcast(context: Context): PendingIntent =
             reverseSearchPendingBroadcast(context, ACTION_PAUSE_REVERSE_SEARCH, 9011)

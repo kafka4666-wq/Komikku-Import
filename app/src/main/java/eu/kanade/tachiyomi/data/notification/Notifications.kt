@@ -23,6 +23,7 @@ object Notifications {
     const val CHANNEL_COMMON = "common_channel"
     /** Fine-grained channels used by Komikku runtime workflows. */
     const val CHANNEL_KOMIKKU_IMPORT = "komikku_import_channel"
+    const val CHANNEL_KOMIKKU_BOOK_REPAIR = "komikku_book_repair_progress_channel"
     const val CHANNEL_KOMIKKU_RECOVERY = "komikku_recovery_channel"
     const val CHANNEL_KOMIKKU_DIAGNOSTICS = "komikku_diagnostics_channel"
     const val CHANNEL_KOMIKKU_SCHEDULED = "komikku_scheduled_channel"
@@ -177,6 +178,12 @@ object Notifications {
                     setName("Import progress")
                     setGroup(GROUP_KOMIKKU)
                     setShowBadge(false)
+                },
+                buildNotificationChannel(CHANNEL_KOMIKKU_BOOK_REPAIR, IMPORTANCE_HIGH) {
+                    setName("Book Repair progress")
+                    setGroup(GROUP_KOMIKKU)
+                    setShowBadge(false)
+                    setSound(null, null)
                 },
                 buildNotificationChannel(CHANNEL_KOMIKKU_RECOVERY, IMPORTANCE_DEFAULT) {
                     setName("Recovery and failures")

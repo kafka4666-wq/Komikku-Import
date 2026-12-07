@@ -90,4 +90,60 @@ class BookRepairRulesTest {
             ),
         )
     }
+
+    @Test
+    fun `refresh returning no cover is reported as a failure`() {
+        assertEquals(
+            "Source refresh left missing: cover art",
+            BookRepairRules.refreshFailure(
+                hasCoverUrl = false,
+                title = "Book",
+                url = "/book/1",
+                initialized = true,
+                hasSourceDetails = true,
+            ),
+        )
+    }
+
+    @Test
+    fun `refresh returning healthy data is reported as repaired`() {
+        assertEquals(
+            null,
+            BookRepairRules.refreshFailure(
+                hasCoverUrl = true,
+                title = "Book",
+                url = "/book/1",
+                initialized = true,
+                hasSourceDetails = true,
+            ),
+        )
+    }
+
+    @Test
+    fun `refresh returning no usable metadata stays failed`() {
+        assertEquals(
+            "Source refresh left missing: source metadata",
+            BookRepairRules.refreshFailure(
+                hasCoverUrl = true,
+                title = "Book",
+                url = "/book/1",
+                initialized = false,
+                hasSourceDetails = false,
+            ),
+        )
+    }
+
+    @Test
+    fun `refresh explains why a blank favorite title may remain blank`() {
+        assertEquals(
+            "Source refresh left missing: title (title updates may be disabled for favorites)",
+            BookRepairRules.refreshFailure(
+                hasCoverUrl = true,
+                title = "",
+                url = "/book/1",
+                initialized = true,
+                hasSourceDetails = true,
+            ),
+        )
+    }
 }
