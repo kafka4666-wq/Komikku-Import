@@ -1,0 +1,15 @@
+diff --git a/app/src/main/java/mihon/domain/source/interactor/UpdateMangaFromRemote.kt b/app/src/main/java/mihon/domain/source/interactor/UpdateMangaFromRemote.kt
+--- a/app/src/main/java/mihon/domain/source/interactor/UpdateMangaFromRemote.kt
++++ b/app/src/main/java/mihon/domain/source/interactor/UpdateMangaFromRemote.kt
+@@ -114,7 +114,10 @@
+                 // KMK <--
+                 awaitUpdateFromSource(manga, update.manga, manualFetch)
+                 // SY -->
+-                val newChapters = if (source is MergedSource) {
++                val newChapters = if (!fetchChapters && !manualFetch) {
++                    // A details-only update can legitimately return no chapters; do not sync that empty result.
++                    emptyList()
++                } else if (source is MergedSource) {
+                     source.fetchChaptersAndSync(manga, downloadChapters = manualFetch)
+                 } else {
+                     // SY <--
