@@ -304,6 +304,7 @@ class BatchTitleSearchCandidateDeduplicatorTest {
             speedPresetName = "BALANCED",
             autoImport = true,
             uniqueWorkName = "batch_title_search_session_session-123",
+            queueForDownload = true,
         )
 
         val restored = TitleSearchSessionManifest.parse(manifest.serialize())

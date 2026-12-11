@@ -39,6 +39,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
+import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.manga.model.MangaUpdate
 import tachiyomi.domain.manga.repository.MangaRepository
 import tachiyomi.domain.storage.service.StoragePreferences
@@ -79,14 +81,21 @@ class BatchImportJob(
     private val storagePreferences: StoragePreferences = Injekt.get()
     private val mangaRepository: MangaRepository = Injekt.get()
     private val downloadManager: DownloadManager = Injekt.get()
+    private val getChaptersByMangaId: GetChaptersByMangaId = Injekt.get()
     private val updateManga: UpdateManga = Injekt.get()
     private val identityRepairLock = Mutex()
     private val repairedIdentities = mutableSetOf<String>()
+
+    private data class AddOutcome(
+        val event: GalleryAddEvent,
+        val detail: String? = null,
+    )
 
     override suspend fun doWork(): Result {
         val inputPath = inputData.getString(INPUT_PATH) ?: return Result.failure()
         val nhentaiImport = inputData.getBoolean(KEY_NHENTAI_IMPORT, false)
         val fastTitleImport = inputData.getBoolean(KEY_FAST_TITLE_IMPORT, false)
+        val queueForDownload = inputData.getBoolean(KEY_QUEUE_FOR_DOWNLOAD, false)
         val progressNotificationId = if (nhentaiImport) Notifications.ID_NHENTAI_BATCH_IMPORT_PROGRESS else Notifications.ID_BATCH_IMPORT_PROGRESS
         val inputFile = File(inputPath)
         val checkpointFile = File("$inputPath.progress")
@@ -126,9 +135,10 @@ class BatchImportJob(
                 if (nextIndex < urls.size) {
                     val url = urls[nextIndex]
                     repairExistingNhentaiIdentity(url)
-                    val result = addGalleryRateLimited(url, fastTitleImport)
+                    val outcome = addGalleryRateLimited(url, fastTitleImport, queueForDownload)
+                    val result = outcome.event
                     val wasAdded = result is GalleryAddEvent.Success
-                    val detail = if (wasAdded) null else result.logMessage
+                    val detail = if (wasAdded) outcome.detail else result.logMessage
                     if (wasAdded) {
                         added++
                     } else {
@@ -136,7 +146,9 @@ class BatchImportJob(
                         failedLinks += url
                         failedFile.appendLineSafely(url)
                     }
-                    val event = if (wasAdded) "[ADDED] $url" else "[FAILED] $url${detail?.takeIf { it.isNotBlank() }?.let { " — $it" } ?: ""}"
+                    val successLabel = if (queueForDownload) "[QUEUED]" else "[ADDED]"
+                    val event = if (wasAdded) "$successLabel $url${detail?.takeIf { it.isNotBlank() }?.let { " — $it" } ?: ""}"
+                    else "[FAILED] $url${detail?.takeIf { it.isNotBlank() }?.let { " — $it" } ?: ""}"
                     eventsFile.appendLineSafely(event)
                     titleImportResultsFile?.appendTitleImportAttempt(wasAdded, url, detail)
                     nextIndex++
@@ -233,8 +245,20 @@ class BatchImportJob(
         }
     }
 
-    private suspend fun addGalleryRateLimited(url: String, fastTitleImport: Boolean = false): GalleryAddEvent {
+    private suspend fun addGalleryRateLimited(
+        url: String,
+        fastTitleImport: Boolean = false,
+        queueForDownload: Boolean = false,
+    ): AddOutcome {
         awaitResume()
+        if (queueForDownload) {
+            val existingLibraryManga = runCatching {
+                val (sourceId, mangaUrl) = GalleryAdder().canonicalMangaIdentity(url) ?: return@runCatching null
+                mangaRepository.getMangaByUrlAndSourceId(mangaUrl, sourceId)?.takeIf { it.favorite }
+            }.getOrNull()
+            if (existingLibraryManga != null) return queueMangaForDownload(url, existingLibraryManga)
+        }
+
         var result: GalleryAddEvent = GalleryAddEvent.Fail.Error(url, "Transient retry exhausted")
         for (attempt in 0 until MAX_ADD_ATTEMPTS) {
             awaitResume()
@@ -253,7 +277,10 @@ class BatchImportJob(
                 latencyMs = elapsed,
                 error = (result as? GalleryAddEvent.Fail.Error)?.logMessage,
             )
-            if (result is GalleryAddEvent.Success || !isTransientFailure(result)) return result
+            if (result is GalleryAddEvent.Success) {
+                return if (queueForDownload) queueMangaForDownload(url, result.manga) else AddOutcome(result)
+            }
+            if (!isTransientFailure(result)) return AddOutcome(result)
             if (attempt < MAX_ADD_ATTEMPTS - 1) {
                 val pause = if (rateLimited) {
                     (RATE_LIMIT_COOLDOWN_MS * (1L shl attempt)).coerceAtMost(MAX_RATE_LIMIT_COOLDOWN_MS)
@@ -263,7 +290,25 @@ class BatchImportJob(
                 delay(pause)
             }
         }
-        return result
+        return AddOutcome(result)
+    }
+
+    private suspend fun queueMangaForDownload(url: String, manga: Manga): AddOutcome {
+        downloadManager.awaitDownloaderQueueRestored()
+        val chapters = getChaptersByMangaId.await(manga.id, applyFilter = false)
+        if (chapters.isEmpty()) {
+            return AddOutcome(GalleryAddEvent.Fail.Error(url, "No chapters are available to queue for download."))
+        }
+
+        val queueWasEmpty = downloadManager.queueState.value.isEmpty()
+        val newlyQueued = downloadManager.downloadChaptersTracked(manga, chapters)
+        if (newlyQueued.isNotEmpty() && queueWasEmpty) downloadManager.startDownloads()
+        val detail = if (newlyQueued.isEmpty()) {
+            "All ${chapters.size} available chapter(s) are already downloaded or queued."
+        } else {
+            "Queued ${newlyQueued.size} chapter(s) for download."
+        }
+        return AddOutcome(GalleryAddEvent.Success(url, manga, context), detail)
     }
 
     private suspend fun awaitResume() {
@@ -404,14 +449,21 @@ class BatchImportJob(
         fun pause(context: Context) { prefs(context).edit().putBoolean(PREFS_PAUSED, true).apply() }
         fun resume(context: Context) { prefs(context).edit().putBoolean(PREFS_PAUSED, false).apply() }
 
-        fun start(context: Context, urls: List<String>): UUID {
+        fun start(context: Context, urls: List<String>, queueForDownload: Boolean = false): UUID {
             val input = File(context.cacheDir, "batch-import-${System.currentTimeMillis()}.txt")
             input.writeText(if (urls.isEmpty()) "" else urls.joinToString("\n") + "\n")
             File("${input.absolutePath}.done").writeText("done")
-            return enqueue(context, input, TAG, androidx.work.ExistingWorkPolicy.APPEND_OR_REPLACE, saveJobId = true)
+            return enqueue(context, input, TAG, androidx.work.ExistingWorkPolicy.APPEND_OR_REPLACE, saveJobId = true, queueForDownload = queueForDownload)
         }
 
-        fun startTitleMatches(context: Context, urls: List<String>, titleSearchWorkId: String? = null): UUID {
+        fun startDownloadImport(context: Context, urls: List<String>): UUID = start(context, urls, queueForDownload = true)
+
+        fun startTitleMatches(
+            context: Context,
+            urls: List<String>,
+            titleSearchWorkId: String? = null,
+            queueForDownload: Boolean = false,
+        ): UUID {
             val workName = titleSearchWorkId?.let { "$TAG-title-matches-$it" } ?: "$TAG-title-matches"
             if (titleSearchWorkId != null) {
                 val existing = runCatching { context.workManager.getWorkInfosForUniqueWork(workName).get().lastOrNull() }.getOrNull()
@@ -428,6 +480,7 @@ class BatchImportJob(
                 saveJobId = titleSearchWorkId == null,
                 fastTitleImport = true,
                 titleSearchSessionId = titleSearchWorkId,
+                queueForDownload = queueForDownload,
             )
             if (titleSearchWorkId == null) return requestId
             val actualId = runCatching { context.workManager.getWorkInfosForUniqueWork(workName).get().lastOrNull()?.id }.getOrNull() ?: requestId
@@ -455,6 +508,7 @@ class BatchImportJob(
             nhentaiImport: Boolean = false,
             fastTitleImport: Boolean = false,
             titleSearchSessionId: String? = null,
+            queueForDownload: Boolean = false,
         ): UUID {
             val requestId = UUID.randomUUID()
             val constraints = Constraints.Builder()
@@ -468,6 +522,7 @@ class BatchImportJob(
                         .putString(INPUT_PATH, input.absolutePath)
                         .putBoolean(KEY_NHENTAI_IMPORT, nhentaiImport)
                         .putBoolean(KEY_FAST_TITLE_IMPORT, fastTitleImport)
+                        .putBoolean(KEY_QUEUE_FOR_DOWNLOAD, queueForDownload)
                         .putInt(KEY_NOTIFICATION_ID, if (nhentaiImport) Notifications.ID_NHENTAI_BATCH_IMPORT_PROGRESS else Notifications.ID_BATCH_IMPORT_PROGRESS)
                         .apply { if (titleSearchSessionId != null) putString(KEY_TITLE_SEARCH_SESSION_ID, titleSearchSessionId) }
                         .build(),
@@ -498,6 +553,7 @@ class BatchImportJob(
         const val KEY_ADDED = "added"
         const val KEY_FAILED = "failed"
         private const val KEY_FAST_TITLE_IMPORT = "fast_title_import"
+        private const val KEY_QUEUE_FOR_DOWNLOAD = "queue_for_download"
         private const val KEY_TITLE_SEARCH_SESSION_ID = "title_search_session_id"
         const val KEY_TITLE_IMPORT_RESULTS_FILE = "title_import_results_file"
     }

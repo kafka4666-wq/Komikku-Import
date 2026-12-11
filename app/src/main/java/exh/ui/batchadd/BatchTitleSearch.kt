@@ -113,6 +113,7 @@ internal data class TitleSearchSessionManifest(
     val outputTreeUri: String? = null,
     val matchThreshold: Int = 0,
     val strongOnly: Boolean = false,
+    val queueForDownload: Boolean = false,
 ) {
     fun serialize(): String {
         return listOf(
@@ -125,13 +126,14 @@ internal data class TitleSearchSessionManifest(
             outputTreeUri.orEmpty(),
             matchThreshold.toString(),
             strongOnly.toString(),
+            queueForDownload.toString(),
         ).joinToString("\n") { java.net.URLEncoder.encode(it, Charsets.UTF_8.name()) }
     }
 
     companion object {
         fun parse(value: String): TitleSearchSessionManifest? = runCatching {
             val fields = value.lineSequence().map { java.net.URLDecoder.decode(it, Charsets.UTF_8.name()) }.toList()
-            require(fields.size in 6..9)
+            require(fields.size in 6..10)
             TitleSearchSessionManifest(
                 sessionId = fields[0],
                 titleFilePath = fields[1],
@@ -142,6 +144,7 @@ internal data class TitleSearchSessionManifest(
                 outputTreeUri = fields.getOrNull(6)?.ifBlank { null },
                 matchThreshold = fields.getOrNull(7)?.toIntOrNull()?.coerceIn(0, 100) ?: 0,
                 strongOnly = fields.getOrNull(8)?.toBooleanStrictOrNull() ?: false,
+                queueForDownload = fields.getOrNull(9)?.toBooleanStrictOrNull() ?: false,
             )
         }.getOrNull()
     }
@@ -176,6 +179,7 @@ class BatchTitleSearchScreen(
     private val profileSourceIds: Set<Long>? = null,
     private val matchThreshold: Int = 0,
     private val strongOnly: Boolean = false,
+    private val queueForDownload: Boolean = false,
 ) : Screen() {
     @Composable
     override fun Content() {
@@ -184,7 +188,7 @@ class BatchTitleSearchScreen(
         val manager = remember { context.applicationContext.workManager }
         val titleSearchScope = rememberCoroutineScope()
         val speedPreset = TitleSearchSpeedPreset.fromName(speedPresetName)
-        var jobId by rememberSaveable(inputUriString, existingJobId) {
+        var jobId by rememberSaveable(inputUriString, existingJobId, queueForDownload) {
             mutableStateOf(existingJobId ?: inputUriString.takeIf(String::isBlank)?.let { BatchTitleSearchWorker.savedJobId(context.applicationContext) })
         }
         var sourceSelectionConfirmed by rememberSaveable(inputUriString, existingJobId, profileSourceIds) {
@@ -238,8 +242,9 @@ class BatchTitleSearchScreen(
             }
         }
 
-        LaunchedEffect(jobId, autoImport) {
+        LaunchedEffect(jobId, autoImport, queueForDownload) {
             if (autoImport) jobId?.let { BatchTitleSearchWorker.saveAutoImportRequested(context.applicationContext, it, true) }
+            if (queueForDownload) jobId?.let { BatchTitleSearchWorker.saveQueueForDownloadRequested(context.applicationContext, it, true) }
         }
         LaunchedEffect(jobId) {
             val searchWorkId = jobId ?: return@LaunchedEffect
@@ -269,9 +274,9 @@ class BatchTitleSearchScreen(
                 }
             }
         }
-        LaunchedEffect(inputUriString, existingJobId, speedPresetName, sourceSelectionConfirmed, selectedSourceIds, outputTreeUriString, matchThreshold, strongOnly) {
+        LaunchedEffect(inputUriString, existingJobId, speedPresetName, sourceSelectionConfirmed, selectedSourceIds, outputTreeUriString, matchThreshold, strongOnly, queueForDownload) {
             if (jobId != null) return@LaunchedEffect
-            if (inputUriString.isBlank() || outputTreeUriString.isNullOrBlank() || !sourceSelectionConfirmed || selectedSourceIds.isEmpty()) return@LaunchedEffect
+            if (inputUriString.isBlank() || (!queueForDownload && outputTreeUriString.isNullOrBlank()) || !sourceSelectionConfirmed || selectedSourceIds.isEmpty()) return@LaunchedEffect
             runCatching { context.contentResolver.takePersistableUriPermission(inputUri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
             jobId = BatchTitleSearchWorker.enqueue(
                 context.applicationContext,
@@ -279,9 +284,10 @@ class BatchTitleSearchScreen(
                 selectedSourceIds,
                 speedPreset,
                 autoImport = autoImport,
-                outputTreeUri = Uri.parse(outputTreeUriString),
+                outputTreeUri = outputTreeUriString?.let(Uri::parse),
                 matchThreshold = matchThreshold,
                 strongOnly = strongOnly,
+                queueForDownload = queueForDownload,
             ).toString()
         }
         LaunchedEffect(jobId) {
@@ -314,10 +320,13 @@ class BatchTitleSearchScreen(
             }
         }
         val autoImportRequested = autoImport ||
+            queueForDownload ||
             jobId?.let { BatchTitleSearchWorker.isAutoImportRequested(context, it) } == true ||
             info?.progress?.getBoolean(BatchTitleSearchWorker.KEY_AUTO_IMPORT, false) == true ||
             info?.outputData?.getBoolean(BatchTitleSearchWorker.KEY_AUTO_IMPORT, false) == true ||
             fallbackImportWorkId != null
+        val queueForDownloadRequested = queueForDownload ||
+            jobId?.let { BatchTitleSearchWorker.isQueueForDownloadRequested(context, it) } == true
         val importWorkId = info?.outputData?.getString(BatchTitleSearchWorker.KEY_IMPORT_WORK_ID) ?: fallbackImportWorkId
         val failureExportRequired = jobId?.let { BatchTitleSearchWorker.hasFailureExportDestination(context, it) } == true
         LaunchedEffect(jobId, importWorkId, fallbackImportWorkId, info?.state, results, inputTitles, autoImportRequested) {
@@ -329,7 +338,12 @@ class BatchTitleSearchScreen(
                     .map { it.url }.distinctBy(::canonicalImportUrl)
                 if (urls.isNotEmpty()) {
                     val started = withContext(Dispatchers.IO) {
-                        BatchImportJob.startTitleMatches(context.applicationContext, urls, titleSearchWorkId = searchWorkId)
+                        BatchImportJob.startTitleMatches(
+                            context.applicationContext,
+                            urls,
+                            titleSearchWorkId = searchWorkId,
+                            queueForDownload = queueForDownloadRequested,
+                        )
                     }
                     resolvedImportWorkId = started.toString()
                     BatchTitleSearchWorker.saveAutoImportWorkId(context.applicationContext, searchWorkId, resolvedImportWorkId)
@@ -462,10 +476,19 @@ class BatchTitleSearchScreen(
         val selectedUrls = results.filter { it.id in selected }.map { it.url }.distinct()
 
         Scaffold(topBar = { scroll ->
-            AppBar(title = if (autoImportComplete) "Title search results" else "Find titles in enabled sources", navigateUp = { navigator?.pop() }, scrollBehavior = scroll)
+            AppBar(
+                title = when {
+                    autoImportComplete -> "Title search results"
+                    queueForDownloadRequested -> "Find titles and queue downloads"
+                    else -> "Find titles in enabled sources"
+                },
+                navigateUp = { navigator?.pop() },
+                scrollBehavior = scroll,
+            )
         }) { padding ->
             Column(Modifier.fillMaxSize().padding(padding)) {
-                val selectingOutputFolder = inputUriString.isNotBlank() && existingJobId == null && jobId == null && outputTreeUriString.isNullOrBlank()
+                val selectingOutputFolder = inputUriString.isNotBlank() && existingJobId == null && jobId == null &&
+                    outputTreeUriString.isNullOrBlank() && !queueForDownload
                 val selectingSources = inputUriString.isNotBlank() && existingJobId == null && jobId == null && !selectingOutputFolder && !sourceSelectionConfirmed
                 if (selectingOutputFolder) {
                     Text(
@@ -627,7 +650,11 @@ class BatchTitleSearchScreen(
                                             val retryCandidates = retryableRows.mapNotNull { it.candidate }.filter { it.id in selected }
                                             val urls = retryCandidates.map { it.url }.distinctBy(::canonicalImportUrl)
                                             if (urls.isNotEmpty()) {
-                                                val importId = BatchImportJob.startTitleMatches(context.applicationContext, urls)
+                                                val importId = BatchImportJob.startTitleMatches(
+                                                    context.applicationContext,
+                                                    urls,
+                                                    queueForDownload = queueForDownloadRequested,
+                                                )
                                                 BatchTitleSearchWorker.saveManualRetryWorkId(context.applicationContext, searchWorkId, importId.toString())
                                                 manualRetryInfo = null
                                                 manualRetryWorkId = importId.toString()
@@ -690,7 +717,14 @@ class BatchTitleSearchScreen(
                     }
                 } else if (!selectingSources && autoImportPending) {
                     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text("Search complete. Adding the best strong match per title, or the best weak match when no strong match exists.", style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            if (queueForDownloadRequested) {
+                                "Search complete. Adding the best eligible match per title, then queueing its available chapters."
+                            } else {
+                                "Search complete. Adding the best strong match per title, or the best weak match when no strong match exists."
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
                         val importProgress = importInfo?.progress
                         val done = importProgress?.getInt(BatchImportJob.KEY_COMPLETED, 0) ?: 0
                         val total = importProgress?.getInt(BatchImportJob.KEY_TOTAL, 0) ?: 0
@@ -1620,6 +1654,7 @@ class BatchTitleSearchWorker(appContext: Context, params: WorkerParameters) : Co
         const val KEY_URI = "title_uri"
         const val KEY_TITLES_FILE = "title_file"
         const val KEY_AUTO_IMPORT = "auto_import"
+        const val KEY_QUEUE_FOR_DOWNLOAD = "queue_for_download"
         const val KEY_TITLES_RESULT_FILE = "titles_result_file"
         const val KEY_IMPORT_WORK_ID = "import_work_id"
         const val KEY_RESULT_FILE = "result_file"
@@ -1647,6 +1682,7 @@ class BatchTitleSearchWorker(appContext: Context, params: WorkerParameters) : Co
         private const val WORK_SESSION_PREFIX = "work_session:"
         private const val AUTO_IMPORT_JOB_PREFIX = "auto_import_job:"
         private const val AUTO_IMPORT_REQUESTED_PREFIX = "auto_import_requested:"
+        private const val QUEUE_FOR_DOWNLOAD_PREFIX = "queue_for_download:"
         private const val MANUAL_RETRY_IMPORTS_PREFIX = "manual_retry_imports:"
         private const val FAILURE_EXPORT_WORK_PREFIX = "failure_export_work:"
         private const val RETRY_FAILURE_PREFIX = "retry_failure:"
@@ -1752,6 +1788,15 @@ class BatchTitleSearchWorker(appContext: Context, params: WorkerParameters) : Co
         fun saveAutoImportRequested(context: Context, titleSearchWorkId: String, requested: Boolean) {
             val session = sessionForWork(context, titleSearchWorkId) ?: titleSearchWorkId
             prefs(context).edit().putBoolean(AUTO_IMPORT_REQUESTED_PREFIX + session, requested).apply()
+        }
+        fun isQueueForDownloadRequested(context: Context, titleSearchWorkId: String): Boolean {
+            val session = sessionForWork(context, titleSearchWorkId) ?: titleSearchWorkId
+            return loadManifest(context, session)?.queueForDownload == true ||
+                prefs(context).getBoolean(QUEUE_FOR_DOWNLOAD_PREFIX + session, false)
+        }
+        fun saveQueueForDownloadRequested(context: Context, titleSearchWorkId: String, requested: Boolean) {
+            val session = sessionForWork(context, titleSearchWorkId) ?: titleSearchWorkId
+            prefs(context).edit().putBoolean(QUEUE_FOR_DOWNLOAD_PREFIX + session, requested).apply()
         }
         fun saveAutoImportWorkId(context: Context, titleSearchWorkId: String, importWorkId: String) {
             val session = sessionForWork(context, titleSearchWorkId) ?: titleSearchWorkId
@@ -1913,6 +1958,7 @@ class BatchTitleSearchWorker(appContext: Context, params: WorkerParameters) : Co
             outputTreeUri: Uri? = null,
             matchThreshold: Int = 0,
             strongOnly: Boolean = false,
+            queueForDownload: Boolean = false,
         ): UUID = withContext(Dispatchers.IO) {
             val sessionId = UUID.randomUUID().toString()
             val titlesFile = File(context.filesDir, "batch-title-search-$sessionId.txt")
@@ -1928,6 +1974,7 @@ class BatchTitleSearchWorker(appContext: Context, params: WorkerParameters) : Co
                 outputTreeUri = outputTreeUri?.toString(),
                 matchThreshold = matchThreshold.coerceIn(0, 100),
                 strongOnly = strongOnly,
+                queueForDownload = queueForDownload,
             )
             saveManifest(context, manifest)
             enqueueManifest(context, manifest)
@@ -1941,6 +1988,7 @@ class BatchTitleSearchWorker(appContext: Context, params: WorkerParameters) : Co
             if (active != null) {
                 saveJobId(context, active.id.toString(), manifest.sessionId)
                 if (manifest.autoImport) saveAutoImportRequested(context, manifest.sessionId, true)
+                if (manifest.queueForDownload) saveQueueForDownloadRequested(context, manifest.sessionId, true)
                 return active.id
             }
             val input = Data.Builder()
@@ -1950,6 +1998,7 @@ class BatchTitleSearchWorker(appContext: Context, params: WorkerParameters) : Co
                 .putString(KEY_SESSION_ID, manifest.sessionId)
                 .putInt(KEY_MATCH_THRESHOLD, manifest.matchThreshold)
                 .putBoolean(KEY_STRONG_ONLY, manifest.strongOnly)
+                .putBoolean(KEY_QUEUE_FOR_DOWNLOAD, manifest.queueForDownload)
                 .apply { manifest.sourceIds?.let { putLongArray(KEY_SOURCE_IDS, it.toLongArray()) } }
                 .build()
             val request = OneTimeWorkRequestBuilder<BatchTitleSearchWorker>()
@@ -1960,6 +2009,7 @@ class BatchTitleSearchWorker(appContext: Context, params: WorkerParameters) : Co
                 .build()
             prefs(context).edit().putBoolean(pauseKey(manifest.sessionId), false).apply()
             prefs(context).edit().putBoolean(AUTO_IMPORT_REQUESTED_PREFIX + manifest.sessionId, manifest.autoImport).apply()
+            prefs(context).edit().putBoolean(QUEUE_FOR_DOWNLOAD_PREFIX + manifest.sessionId, manifest.queueForDownload).apply()
             saveJobId(context, request.id.toString(), manifest.sessionId)
             workManager.enqueueUniqueWork(manifest.uniqueWorkName, ExistingWorkPolicy.KEEP, request).result.get()
             val actual = runCatching {
@@ -2002,13 +2052,14 @@ class BatchTitleSearchWorker(appContext: Context, params: WorkerParameters) : Co
             enqueueManifest(context, manifest)
         }
 
-        fun enqueueTitles(context: Context, titles: List<String>, autoImport: Boolean = false): UUID {
+        fun enqueueTitles(context: Context, titles: List<String>, autoImport: Boolean = false, queueForDownload: Boolean = false): UUID {
             val sessionId = UUID.randomUUID().toString()
             val file = File(context.filesDir, "batch-title-search-$sessionId.txt")
             file.writeText(titles.joinToString("\n"))
             val manifest = TitleSearchSessionManifest(
                 sessionId, file.absolutePath, null, TitleSearchSpeedPreset.FAST.name, autoImport,
                 "batch_title_search_session_$sessionId",
+                queueForDownload = queueForDownload,
             )
             saveManifest(context, manifest)
             val id = UUID.randomUUID()
@@ -2018,13 +2069,18 @@ class BatchTitleSearchWorker(appContext: Context, params: WorkerParameters) : Co
                 .setInputData(workDataOf(
                     KEY_TITLES_FILE to file.absolutePath,
                     KEY_AUTO_IMPORT to autoImport,
+                    KEY_QUEUE_FOR_DOWNLOAD to queueForDownload,
                     KEY_SPEED_PRESET to TitleSearchSpeedPreset.FAST.name,
                     KEY_SESSION_ID to sessionId,
                 ))
                 .setBackoffCriteria(BackoffPolicy.LINEAR, 15, TimeUnit.SECONDS)
                 .addTag("batch_title_search")
                 .build()
-            prefs(context).edit().putBoolean(pauseKey(sessionId), false).putBoolean(AUTO_IMPORT_REQUESTED_PREFIX + sessionId, autoImport).apply()
+            prefs(context).edit()
+                .putBoolean(pauseKey(sessionId), false)
+                .putBoolean(AUTO_IMPORT_REQUESTED_PREFIX + sessionId, autoImport)
+                .putBoolean(QUEUE_FOR_DOWNLOAD_PREFIX + sessionId, queueForDownload)
+                .apply()
             saveJobId(context, id.toString(), sessionId)
             context.workManager.enqueueUniqueWork(manifest.uniqueWorkName, ExistingWorkPolicy.KEEP, request)
             return id
