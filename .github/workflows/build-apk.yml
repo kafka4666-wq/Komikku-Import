@@ -59,6 +59,7 @@ jobs:
           cp ../app/src/main/java/exh/ui/reverse/ReverseSearchWorker.kt app/src/main/java/exh/ui/reverse/ReverseSearchWorker.kt
           cp ../app/src/main/java/exh/ui/batchadd/BatchTitleSearch.kt app/src/main/java/exh/ui/batchadd/BatchTitleSearch.kt
           cp ../app/src/main/java/exh/ui/batchadd/BatchAddScreen.kt app/src/main/java/exh/ui/batchadd/BatchAddScreen.kt
+          cp ../app/src/main/java/exh/ui/batchadd/BatchLinkParser.kt app/src/main/java/exh/ui/batchadd/BatchLinkParser.kt
           cp ../app/src/main/java/eu/kanade/tachiyomi/ui/download/DownloadQueueScreen.kt app/src/main/java/eu/kanade/tachiyomi/ui/download/DownloadQueueScreen.kt
           cp ../app/src/main/java/eu/kanade/tachiyomi/ui/download/DownloadTxtImportScreen.kt app/src/main/java/eu/kanade/tachiyomi/ui/download/DownloadTxtImportScreen.kt
           cp ../app/src/main/java/eu/kanade/presentation/more/MoreScreen.kt app/src/main/java/eu/kanade/presentation/more/MoreScreen.kt

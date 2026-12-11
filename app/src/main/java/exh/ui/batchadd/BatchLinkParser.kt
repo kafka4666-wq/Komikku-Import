@@ -26,9 +26,10 @@ object BatchLinkParser {
     fun parse(text: String, useExhentai: Boolean = false): List<String> {
         if (text.isBlank()) return emptyList()
         val host = if (useExhentai) "exhentai.org" else "e-hentai.org"
+        val visitedMatches = visitedGalleryRegex.findAll(text).toList()
 
         val candidates = buildList {
-            visitedGalleryRegex.findAll(text).forEach { match ->
+            visitedMatches.forEach { match ->
                 val parts = match.value.split('.')
                 if (parts.size >= 2) {
                     add(
@@ -42,9 +43,16 @@ object BatchLinkParser {
             markdownUrlRegex.findAll(text).forEach { match ->
                 add(Candidate(match.range.first, match.groupValues[1]))
             }
-            urlRegex.findAll(text).forEach { match ->
-                add(Candidate(match.range.first, match.value))
-            }
+            urlRegex.findAll(text)
+                .filterNot { urlMatch ->
+                    visitedMatches.any { visitedMatch ->
+                        urlMatch.range.first >= visitedMatch.range.first &&
+                            urlMatch.range.last <= visitedMatch.range.last
+                    }
+                }
+                .forEach { match ->
+                    add(Candidate(match.range.first, match.value))
+                }
         }
 
         return candidates
